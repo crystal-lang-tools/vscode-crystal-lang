@@ -47,6 +47,11 @@ class CrystalDefinitionProvider implements DefinitionProvider {
 		try {
 			crystalOutputChannel.appendLine('[Implementations] getting implementations...');
 			const res = await spawnImplTool(document, position);
+			if (!res) {
+				crystalOutputChannel.appendLine('[Implementations] no entrypoint found for this file');
+				return [];
+			}
+
 			if (res.status !== 'ok') {
 				crystalOutputChannel.appendLine(`[Implementations] failed: ${res.message}`);
 				return [];

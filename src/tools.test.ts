@@ -243,3 +243,74 @@ targets:
 		});
 	});
 });
+
+describe('getShardMainPath', () => {
+	const workspacePath = '/home/user/myproject';
+	const file = (name: string) => path.join(workspacePath, name);
+	const document = (name: string) => ({ uri: { fsPath: file(name) }, fileName: file(name) }) as any;
+
+	let shardYml: string | undefined;
+	let dependencies: string;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		shardYml = undefined;
+		dependencies = '';
+
+		vi.mocked(workspace.getWorkspaceFolder).mockReturnValue({
+			name: 'myproject', uri: { fsPath: workspacePath }, index: 0
+		} as any);
+		vi.mocked(workspace.getConfiguration).mockReturnValue({
+			get: (key: string) => ({ flags: '', dependencies: true })[key],
+			has: () => false,
+		} as any);
+
+		vi.mocked(existsSync).mockImplementation((p: any) => !p.endsWith('shard.yml') || shardYml !== undefined);
+		vi.mocked(readFileSync).mockImplementation(() => shardYml as any);
+		execMockImpl = (cmd: string, _opts: any, cb: Function) => {
+			cb(null, cmd.includes('which crystal') ? '/usr/bin/crystal\n' : dependencies, '');
+			return {};
+		};
+	});
+
+	it('returns the file itself when there is no shard.yml', async () => {
+		expect(await tools.getShardMainPath(document('script.cr'))).toBe(file('script.cr'));
+	});
+
+	it.each([
+		['no targets', 'name: myproject\nversion: 0.1.0\n'],
+		['an empty `targets:`', 'name: myproject\nversion: 0.1.0\ntargets:\n'],
+		['no content', ''],
+	])('uses the fallbacks when shard.yml has %s', async (_name, content) => {
+		shardYml = content;
+		expect(await tools.getShardMainPath(document('src/myproject.cr'))).toBe(file('src/*.cr'));
+		expect(await tools.getShardMainPath(document('lib/other/src/other.cr'))).toBe(file('src/*.cr'));
+		expect(await tools.getShardMainPath(document('scripts/run.cr'))).toBe(file('scripts/run.cr'));
+	});
+
+	it('returns the target that requires the file', async () => {
+		shardYml = 'name: myproject\ntargets:\n  myproject:\n    main: src/main.cr\n';
+		dependencies = 'src/helper.cr\n';
+		expect(await tools.getShardMainPath(document('src/helper.cr'))).toBe(file('src/main.cr'));
+	});
+
+	it('returns undefined when no target requires the file', async () => {
+		shardYml = 'name: myproject\ntargets:\n  myproject:\n    main: src/main.cr\n';
+		dependencies = 'src/helper.cr\n';
+		expect(await tools.getShardMainPath(document('src/unrelated.cr'))).toBeUndefined();
+	});
+});
+
+describe('execAsync', () => {
+	it('uses a cache directory with a valid name on every platform', async () => {
+		let cacheDir = '';
+		execMockImpl = (_cmd: string, opts: any, cb: Function) => {
+			cacheDir = opts.env['CRYSTAL_CACHE_DIR'];
+			cb(null, '', '');
+			return {};
+		};
+
+		await tools.execAsync('crystal', '/home/user/myproject', 'crystal-myproject-*.cr');
+		expect(path.basename(cacheDir)).toBe('crystal-myproject-_.cr');
+	});
+});
