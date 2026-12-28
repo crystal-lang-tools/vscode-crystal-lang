@@ -254,7 +254,7 @@
 	},
 	"devDependencies": {
 		"@types/express-serve-static-core": "^4.17.30",
-		"@types/node": "^14.11.1",
+		"@types/node": "^20.19.43",
 		"@types/temp": "^0.9.4",
 		"@types/vscode": "^1.70.0",
 		"@vscode/vsce": "^4.1.1",
