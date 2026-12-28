@@ -461,6 +461,9 @@ export async function findProblemsRaw(response: string, uri: Uri): Promise<void>
  * @return {*}  {string}
  */
 export function shellEscape(arg: string): string {
+	// For `cmd.exe` a backslash is only a path separator, and double quotes are the way to escape
+	if (process.platform === 'win32') return /[^\w\/\\:=.*-]/.test(arg) ? `"${arg}"` : arg
+
 	if (/[^A-Za-z0-9_\/:=-]/.test(arg)) return arg.replace(/([$!'"();`?{}[\]<>&%#~@\\ ])/g, '\\$1')
 	return arg
 }
