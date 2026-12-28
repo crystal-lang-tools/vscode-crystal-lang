@@ -1,5 +1,5 @@
 import { TextDocument, workspace } from "vscode";
-import { setStatusBar, compiler_mutex, crystalOutputChannel, diagnosticCollection, execAsync, findProblems, getCompilerPath, getShardMainPath, getWorkspaceFolder, shellEscape } from "./tools";
+import { setStatusBar, compiler_mutex, crystalOutputChannel, diagnosticCollection, execAsync, findProblems, getCompilerPath, getShardMainPath, getWorkspaceFolder, shellEscape, shellEscapeMain } from "./tools";
 import path = require("path");
 
 export function registerProblems(): void {
@@ -54,7 +54,7 @@ export async function spawnProblemsTool(document: TextDocument, mainFile: string
   //
   const output = process.platform === "win32" ? "nul" : "/dev/null"
 
-  const cmd = `${shellEscape(compiler)} build ${shellEscape(main)} --no-debug --no-color --no-codegen --error-trace -f json -o ${output} ${config.get<string>("flags")}`
+  const cmd = `${shellEscape(compiler)} build ${shellEscapeMain(main)} --no-debug --no-color --no-codegen --error-trace -f json -o ${output} ${config.get<string>("flags")}`
 
   crystalOutputChannel.appendLine(`[Problems] (${getWorkspaceFolder(document.uri).name}) $ ` + cmd)
   await execAsync(cmd, folder.uri.fsPath, `crystal-${folder.name}-${path.basename(main)}`)

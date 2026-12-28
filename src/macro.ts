@@ -1,5 +1,5 @@
 import { Position, TextDocument, commands, window, workspace } from 'vscode';
-import { crystalOutputChannel, execAsync, findProblems, getCompilerPath, getCursorPath, getShardMainPath, getWorkspaceFolder, shellEscape } from './tools';
+import { crystalOutputChannel, execAsync, findProblems, getCompilerPath, getCursorPath, getShardMainPath, getWorkspaceFolder, shellEscape, shellEscapeMain } from './tools';
 import path = require('path');
 
 export const macroOutputChannel = window.createOutputChannel("Crystal Macro", "markdown")
@@ -37,7 +37,7 @@ export async function spawnMacroExpandTool(document: TextDocument, position: Pos
   const folder = getWorkspaceFolder(document.uri);
   const config = workspace.getConfiguration('crystal-lang');
 
-  const cmd = `${shellEscape(compiler)} tool expand ${shellEscape(main)} --cursor ${shellEscape(cursor)} ${config.get<string>("flags")}`
+  const cmd = `${shellEscape(compiler)} tool expand ${shellEscapeMain(main)} --cursor ${shellEscape(cursor)} ${config.get<string>("flags")}`
 
   crystalOutputChannel.appendLine(`[Macro Expansion] (${folder.name}) $ ` + cmd)
   return await execAsync(cmd, folder.uri.fsPath, `crystal-${folder.name}-${path.basename(main)}`)

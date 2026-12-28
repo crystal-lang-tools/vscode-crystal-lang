@@ -15,7 +15,7 @@ import {
 	workspace,
 	WorkspaceFolder,
 } from 'vscode';
-import { crystalOutputChannel, execAsync, findProblems, getCompilerPath, getCursorPath, getShardMainPath, getWorkspaceFolder, shellEscape } from './tools';
+import { crystalOutputChannel, execAsync, findProblems, getCompilerPath, getCursorPath, getShardMainPath, getWorkspaceFolder, shellEscape, shellEscapeMain } from './tools';
 
 class CrystalDefinitionProvider implements DefinitionProvider {
 	async provideDefinition(
@@ -114,7 +114,7 @@ async function spawnImplTool(
 	const main = await getShardMainPath(document);
 	if (!main) return;
 
-	const cmd = `${shellEscape(compiler)} tool implementations -c ${shellEscape(cursor)} ${shellEscape(main)} -f json --no-color ${config.get<string>("flags")}`
+	const cmd = `${shellEscape(compiler)} tool implementations -c ${shellEscape(cursor)} ${shellEscapeMain(main)} -f json --no-color ${config.get<string>("flags")}`
 	const folder: WorkspaceFolder = getWorkspaceFolder(document.uri)
 
 	crystalOutputChannel.appendLine(`[Implementations] (${folder.name}) $ ${cmd}`);

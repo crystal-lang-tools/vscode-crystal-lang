@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as path from 'path';
 
 // Track what exec receives so we can return the right mock response
@@ -73,10 +73,11 @@ vi.mock('fs', async () => {
 		...actual,
 		existsSync: vi.fn(() => true),
 		readFileSync: vi.fn(() => ''),
+		readdirSync: vi.fn(() => []),
 	};
 });
 
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import { workspace } from 'vscode';
 import * as tools from './tools';
 
@@ -312,5 +313,41 @@ describe('execAsync', () => {
 
 		await tools.execAsync('crystal', '/home/user/myproject', 'crystal-myproject-*.cr');
 		expect(path.basename(cacheDir)).toBe('crystal-myproject-_.cr');
+	});
+});
+
+describe('shellEscapeMain', () => {
+	const platform = process.platform;
+	const setPlatform = (value: string) => Object.defineProperty(process, 'platform', { value });
+	const file = (name: string) => path.join('/home/user/myproject/src', name);
+
+	beforeEach(() => {
+		vi.mocked(existsSync).mockReturnValue(true);
+		vi.mocked(readdirSync).mockReturnValue(['.hidden.cr', 'a.cr', 'b.cr', 'c.txt', 'myproject'] as any);
+	});
+
+	afterEach(() => setPlatform(platform));
+
+	it('replaces a glob with the files it matches on Windows', () => {
+		setPlatform('win32');
+		expect(tools.shellEscapeMain(file('*.cr'))).toBe(`${tools.shellEscape(file('a.cr'))} ${tools.shellEscape(file('b.cr'))}`);
+	});
+
+	it.each([
+		['the folder does not exist', false, []],
+		['no file matches', true, ['c.txt']],
+	])('keeps the glob on Windows when %s', (_name, exists, files) => {
+		setPlatform('win32');
+		vi.mocked(existsSync).mockReturnValue(exists);
+		vi.mocked(readdirSync).mockReturnValue(files as any);
+		expect(tools.shellEscapeMain(file('*.cr'))).toBe(tools.shellEscape(file('*.cr')));
+	});
+
+	it('keeps a single file as it is, and leaves the glob to the shell on other platforms', () => {
+		setPlatform('win32');
+		expect(tools.shellEscapeMain(file('a.cr'))).toBe(tools.shellEscape(file('a.cr')));
+
+		setPlatform('linux');
+		expect(tools.shellEscapeMain(file('*.cr'))).toBe(tools.shellEscape(file('*.cr')));
 	});
 });

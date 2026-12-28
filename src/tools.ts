@@ -1,5 +1,5 @@
 import { ChildProcess, ExecException, exec } from 'child_process';
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import * as path from 'path';
 import { promisify } from 'util';
 import { Position, TextDocument, WorkspaceFolder, window, workspace, Uri, languages, Range, Diagnostic, DiagnosticSeverity } from 'vscode';
@@ -466,6 +466,25 @@ export async function findProblemsRaw(response: string, uri: Uri): Promise<void>
 export function shellEscape(arg: string): string {
 	if (/[^A-Za-z0-9_\/:=-]/.test(arg)) return arg.replace(/([$!'"();`?{}[\]<>&%#~@\\ ])/g, '\\$1')
 	return arg
+}
+
+/**
+ * Escape the main file for passing to `exec`. It can be a glob like `src/*.cr`, which `sh` expands.
+ * On Windows neither `cmd.exe` nor the compiler does, so it's replaced with the files it matches.
+ *
+ * @export
+ * @param {string} main
+ * @return {*}  {string}
+ */
+export function shellEscapeMain(main: string): string {
+	const dir = path.dirname(main)
+
+	if (process.platform === 'win32' && path.basename(main) === '*.cr' && existsSync(dir)) {
+		const files = readdirSync(dir).filter(file => file.endsWith('.cr') && !file.startsWith('.'))
+		if (files.length > 0) return files.map(file => shellEscape(path.join(dir, file))).join(' ')
+	}
+
+	return shellEscape(main)
 }
 
 // Handle if the current file isn't in a workspace
