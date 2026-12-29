@@ -81,66 +81,61 @@ class CrystalHoverProvider implements HoverProvider {
 	}
 
 	private async provideHoverInternal(document: TextDocument, position: Position, line: TextLine, text: string): Promise<Hover> {
-		return new Promise(async (resolve, reject) => {
-			crystalOutputChannel.appendLine('[Hover] getting context...');
-			const res = await spawnContextTool(document, position)
+		crystalOutputChannel.appendLine('[Hover] getting context...');
+		const res = await spawnContextTool(document, position)
 
-			if (res === undefined) {
-				reject(res);
-				return;
-			}
+		if (res === undefined) {
+			throw new Error('no context found');
+		}
 
-			if (res.status !== 'ok') {
-				crystalOutputChannel.appendLine(`[Hover] failed: ${res.message}`);
-				reject(res);
-				return;
-			}
+		if (res.status !== 'ok') {
+			crystalOutputChannel.appendLine(`[Hover] failed: ${res.message}`);
+			throw res;
+		}
 
-			// TODO: Filter/select based on text around cursor position
-			// will provide multiple contexts / all contexts on line
-			crystalOutputChannel.appendLine(`[Hover] context: ${res.message}`)
-			crystalOutputChannel.appendLine(`[Hover] context: ${JSON.stringify(res)}`)
+		// TODO: Filter/select based on text around cursor position
+		// will provide multiple contexts / all contexts on line
+		crystalOutputChannel.appendLine(`[Hover] context: ${res.message}`)
+		crystalOutputChannel.appendLine(`[Hover] context: ${JSON.stringify(res)}`)
 
-			var ctx_key = line.text;
-			var ctx = res.contexts!.find(c => c[ctx_key]);
-			var ctx_value: string;
+		var ctx_key = line.text;
+		var ctx = res.contexts!.find(c => c[ctx_key]);
+		var ctx_value: string;
 
-			if (ctx !== undefined) {
-				ctx_value = ctx[ctx_key];
-			} else {
-				ctx_key = text
-				ctx = res.contexts!.find(c => c[ctx_key]);
-			}
+		if (ctx !== undefined) {
+			ctx_value = ctx[ctx_key];
+		} else {
+			ctx_key = text
+			ctx = res.contexts!.find(c => c[ctx_key]);
+		}
 
-			if (ctx !== undefined) {
-				ctx_value = ctx[ctx_key];
-			} else {
-				ctx_key = text
-				for (var i = 0; i < res.contexts!.length; i += 1) {
-					const context: Record<string, string> = res.contexts![i]
-					const key = Object.keys(context).find(key => key.includes(ctx_key))
+		if (ctx !== undefined) {
+			ctx_value = ctx[ctx_key];
+		} else {
+			ctx_key = text
+			for (var i = 0; i < res.contexts!.length; i += 1) {
+				const context: Record<string, string> = res.contexts![i]
+				const key = Object.keys(context).find(key => key.includes(ctx_key))
 
-					if (key) {
-						ctx = context as Record<string, string>
-						ctx_value = ctx[key]
-						break
-					}
+				if (key) {
+					ctx = context as Record<string, string>
+					ctx_value = ctx[key]
+					break
 				}
 			}
+		}
 
-			if (ctx === undefined || ctx_key.includes("\n")) {
-				resolve(undefined);
-				return;
-			}
+		if (ctx === undefined || ctx_key.includes("\n")) {
+			return undefined;
+		}
 
-			crystalOutputChannel.appendLine(`[Hover] context: ${ctx_key}: ${JSON.stringify(ctx_value)}`);
+		crystalOutputChannel.appendLine(`[Hover] context: ${ctx_key}: ${JSON.stringify(ctx_value)}`);
 
-			const md = new MarkdownString().appendCodeblock(
-				ctx_key + " : " + ctx_value,
-				'crystal'
-			);
-			resolve(new Hover(md));
-		})
+		const md = new MarkdownString().appendCodeblock(
+			ctx_key + " : " + ctx_value,
+			'crystal'
+		);
+		return new Hover(md);
 	}
 
 	// TODO: implement symbol check
