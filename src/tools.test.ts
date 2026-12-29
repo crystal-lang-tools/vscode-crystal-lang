@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as path from 'path';
 
 // Track what exec receives so we can return the right mock response
@@ -79,6 +79,29 @@ vi.mock('fs', async () => {
 import { existsSync, readFileSync } from 'fs';
 import { workspace } from 'vscode';
 import * as tools from './tools';
+
+describe('shellEscape', () => {
+	const platform = process.platform;
+	const setPlatform = (value: string) => Object.defineProperty(process, 'platform', { value });
+
+	afterEach(() => setPlatform(platform));
+
+	it.each([
+		['\\code\\app.cr:3:11', '\\code\\app.cr:3:11'],
+		['C:\\code\\src\\*.cr', 'C:\\code\\src\\*.cr'],
+		['C:\\Users\\Ana Diaz\\app.cr', '"C:\\Users\\Ana Diaz\\app.cr"'],
+		['C:\\a&b (1)\\app.cr', '"C:\\a&b (1)\\app.cr"'],
+	])('escapes %s for cmd.exe', (arg, expected) => {
+		setPlatform('win32');
+		expect(tools.shellEscape(arg)).toBe(expected);
+	});
+
+	it('escapes with backslashes on other platforms', () => {
+		setPlatform('linux');
+		expect(tools.shellEscape('/code/src/*.cr')).toBe('/code/src/*.cr');
+		expect(tools.shellEscape('/home/ana diaz/a&b.cr')).toBe('/home/ana\\ diaz/a\\&b.cr');
+	});
+});
 
 describe('getShardTargetForFile', () => {
 	const workspacePath = '/home/user/myproject';
