@@ -73,10 +73,11 @@ vi.mock('fs', async () => {
 		...actual,
 		existsSync: vi.fn(() => true),
 		readFileSync: vi.fn(() => ''),
+		readdirSync: vi.fn(() => []),
 	};
 });
 
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import { workspace } from 'vscode';
 import * as tools from './tools';
 
@@ -264,5 +265,112 @@ targets:
 			response: undefined,
 			error: true,
 		});
+	});
+});
+
+describe('getShardMainPath', () => {
+	const workspacePath = '/home/user/myproject';
+	const file = (name: string) => path.join(workspacePath, name);
+	const document = (name: string) => ({ uri: { fsPath: file(name) }, fileName: file(name) }) as any;
+
+	let shardYml: string | undefined;
+	let dependencies: string;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		shardYml = undefined;
+		dependencies = '';
+
+		vi.mocked(workspace.getWorkspaceFolder).mockReturnValue({
+			name: 'myproject', uri: { fsPath: workspacePath }, index: 0
+		} as any);
+		vi.mocked(workspace.getConfiguration).mockReturnValue({
+			get: (key: string) => ({ flags: '', dependencies: true })[key],
+			has: () => false,
+		} as any);
+
+		vi.mocked(existsSync).mockImplementation((p: any) => !p.endsWith('shard.yml') || shardYml !== undefined);
+		vi.mocked(readFileSync).mockImplementation(() => shardYml as any);
+		execMockImpl = (cmd: string, _opts: any, cb: Function) => {
+			cb(null, cmd.includes('which crystal') ? '/usr/bin/crystal\n' : dependencies, '');
+			return {};
+		};
+	});
+
+	it('returns the file itself when there is no shard.yml', async () => {
+		expect(await tools.getShardMainPath(document('script.cr'))).toBe(file('script.cr'));
+	});
+
+	it.each([
+		['no targets', 'name: myproject\nversion: 0.1.0\n'],
+		['an empty `targets:`', 'name: myproject\nversion: 0.1.0\ntargets:\n'],
+		['no content', ''],
+	])('uses the fallbacks when shard.yml has %s', async (_name, content) => {
+		shardYml = content;
+		expect(await tools.getShardMainPath(document('src/myproject.cr'))).toBe(file('src/*.cr'));
+		expect(await tools.getShardMainPath(document('lib/other/src/other.cr'))).toBe(file('src/*.cr'));
+		expect(await tools.getShardMainPath(document('scripts/run.cr'))).toBe(file('scripts/run.cr'));
+	});
+
+	it('returns the target that requires the file', async () => {
+		shardYml = 'name: myproject\ntargets:\n  myproject:\n    main: src/main.cr\n';
+		dependencies = 'src/helper.cr\n';
+		expect(await tools.getShardMainPath(document('src/helper.cr'))).toBe(file('src/main.cr'));
+	});
+
+	it('returns undefined when no target requires the file', async () => {
+		shardYml = 'name: myproject\ntargets:\n  myproject:\n    main: src/main.cr\n';
+		dependencies = 'src/helper.cr\n';
+		expect(await tools.getShardMainPath(document('src/unrelated.cr'))).toBeUndefined();
+	});
+});
+
+describe('execAsync', () => {
+	it('uses a cache directory with a valid name on every platform', async () => {
+		let cacheDir = '';
+		execMockImpl = (_cmd: string, opts: any, cb: Function) => {
+			cacheDir = opts.env['CRYSTAL_CACHE_DIR'];
+			cb(null, '', '');
+			return {};
+		};
+
+		await tools.execAsync('crystal', '/home/user/myproject', 'crystal-myproject-*.cr');
+		expect(path.basename(cacheDir)).toBe('crystal-myproject-_.cr');
+	});
+});
+
+describe('shellEscapeMain', () => {
+	const platform = process.platform;
+	const setPlatform = (value: string) => Object.defineProperty(process, 'platform', { value });
+	const file = (name: string) => path.join('/home/user/myproject/src', name);
+
+	beforeEach(() => {
+		vi.mocked(existsSync).mockReturnValue(true);
+		vi.mocked(readdirSync).mockReturnValue(['.hidden.cr', 'a.cr', 'b.cr', 'c.txt', 'myproject'] as any);
+	});
+
+	afterEach(() => setPlatform(platform));
+
+	it('replaces a glob with the files it matches on Windows', () => {
+		setPlatform('win32');
+		expect(tools.shellEscapeMain(file('*.cr'))).toBe(`${tools.shellEscape(file('a.cr'))} ${tools.shellEscape(file('b.cr'))}`);
+	});
+
+	it.each([
+		['the folder does not exist', false, []],
+		['no file matches', true, ['c.txt']],
+	])('keeps the glob on Windows when %s', (_name, exists, files) => {
+		setPlatform('win32');
+		vi.mocked(existsSync).mockReturnValue(exists);
+		vi.mocked(readdirSync).mockReturnValue(files as any);
+		expect(tools.shellEscapeMain(file('*.cr'))).toBe(tools.shellEscape(file('*.cr')));
+	});
+
+	it('keeps a single file as it is, and leaves the glob to the shell on other platforms', () => {
+		setPlatform('win32');
+		expect(tools.shellEscapeMain(file('a.cr'))).toBe(tools.shellEscape(file('a.cr')));
+
+		setPlatform('linux');
+		expect(tools.shellEscapeMain(file('*.cr'))).toBe(tools.shellEscape(file('*.cr')));
 	});
 });

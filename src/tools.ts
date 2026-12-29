@@ -1,5 +1,5 @@
 import { ChildProcess, ExecException, exec } from 'child_process';
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import * as path from 'path';
 import { promisify } from 'util';
 import { Position, TextDocument, WorkspaceFolder, window, workspace, Uri, languages, Range, Diagnostic, DiagnosticSeverity } from 'vscode';
@@ -48,7 +48,8 @@ function execWrapper(
 			(homedir() ? path.join(homedir(), '.cache') : undefined) ||
 			path.join(cwd, '.crystal');
 
-		env['CRYSTAL_CACHE_DIR'] = path.join(cache_dir, target)
+		// `target` can include characters that aren't valid in a Windows file name, like the `*` in `src/*.cr`
+		env['CRYSTAL_CACHE_DIR'] = path.join(cache_dir, target.replace(/[<>:"|?*]/g, '_'))
 	}
 
 	const response = exec(command, { 'cwd': cwd, env }, (err, stdout, stderr) => {
@@ -235,19 +236,21 @@ export async function getShardMainPath(document: TextDocument): Promise<string> 
 		if (main.includes('*') || existsSync(main)) return main;
 	}
 
-	if (config.get("dependencies")) {
+	// Without targets there is nothing to search, so use the fallbacks below
+	if (config.get("dependencies") && getShardYmlTargets(space).length > 0) {
 		const shardTarget = await getShardTargetForFile(document)
-		if (shardTarget.response) return shardTarget.response;
-		if (shardTarget.error) return;
-	} else if (existsSync(fp)) {
+		return shardTarget.response;
+	}
+
+	if (existsSync(fp)) {
 		const shard_yml = readFileSync(fp, 'utf-8')
 		const shard = yaml.parse(shard_yml) as Shard;
 
 		// Use a target with the shard name
-		var main = shard.targets?.[shard.name]?.main;
+		var main = shard?.targets?.[shard.name]?.main;
 		if (main && existsSync(path.resolve(dir, main))) return path.resolve(dir, main);
 
-		if (shard.targets) {
+		if (shard?.targets) {
 			// Use the first target if it exists
 			main = Object.values(shard.targets)[0]?.main;
 			if (main && existsSync(path.resolve(dir, main))) return path.resolve(dir, main);
@@ -468,6 +471,25 @@ export function shellEscape(arg: string): string {
 	return arg
 }
 
+/**
+ * Escape the main file for passing to `exec`. It can be a glob like `src/*.cr`, which `sh` expands.
+ * On Windows neither `cmd.exe` nor the compiler does, so it's replaced with the files it matches.
+ *
+ * @export
+ * @param {string} main
+ * @return {*}  {string}
+ */
+export function shellEscapeMain(main: string): string {
+	const dir = path.dirname(main)
+
+	if (process.platform === 'win32' && path.basename(main) === '*.cr' && existsSync(dir)) {
+		const files = readdirSync(dir).filter(file => file.endsWith('.cr') && !file.startsWith('.'))
+		if (files.length > 0) return files.map(file => shellEscape(path.join(dir, file))).join(' ')
+	}
+
+	return shellEscape(main)
+}
+
 // Handle if the current file isn't in a workspace
 
 /**
@@ -558,9 +580,9 @@ function getShardYmlTargets(space: WorkspaceFolder): string[] {
 		const io = readFileSync(shardFile, 'utf8')
 		const data = yaml.parse(io)
 
-		if (data.targets !== undefined) {
+		if (data?.targets) {
 			const values = Object.keys(data.targets).map(key => data.targets[key])
-			return values.map(v => v.main)
+			return values.map(v => v?.main).filter(main => main)
 		}
 	}
 
